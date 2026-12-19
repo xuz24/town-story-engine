@@ -7,6 +7,7 @@ import re
 import time
 import urllib.error
 import urllib.request
+from urllib.parse import urlsplit
 from pathlib import Path
 
 import picture_check
@@ -155,6 +156,10 @@ def decode(raw):
     return json.loads(fenced[1] if fenced else raw, object_pairs_hook=unique, parse_constant=invalid)
 
 
+class EndpointAccessError(ValueError):
+    """A different story prompt cannot fix endpoint authentication."""
+
+
 def complete(url, body, timeout):
     headers = {"Content-Type": "application/json"}
     if os.getenv("TOWN_API_KEY"):
@@ -164,6 +169,13 @@ def complete(url, body, timeout):
         with urllib.request.urlopen(req, timeout=timeout) as f:
             result = json.load(f)
     except urllib.error.HTTPError as e:
+        if e.code in (401, 403):
+            auth = "sent" if "Authorization" in headers else "not sent"
+            raise EndpointAccessError(
+                f"HTTP {e.code} from {urlsplit(req.full_url).hostname} {req.selector.split('?')[0]} (TOWN_API_KEY {auth}). "
+                "Check llm.base_url and the local server's access settings. "
+                "Python connects separately from Claude Code."
+            ) from e
         raise ValueError(f"HTTP {e.code}: {e.read(300).decode(errors='replace')}") from e
     try:
         return result["choices"][0]["message"]["content"], result.get("usage")
@@ -193,6 +205,10 @@ class Session:
         options = {k: cfg[k] for k in ("model", "temperature", "max_tokens")}
         options.update(cfg.get("extra", {}))
         options.update(cfg.get("stages", {}).get(name, {}))
+        require(
+            isinstance(options["model"], str) and "kokoro" not in options["model"].lower(),
+            "Kokoro is a voice model. Set llm.model or --model to a chat model ID from oMLX /v1/models.",
+        )
         require(type(options["max_tokens"]) is int and options["max_tokens"] > 0, "max_tokens must be positive")
         require(
             type(options["temperature"]) in (float, int) and 0 <= options["temperature"] <= 2, "bad temperature"
@@ -232,6 +248,8 @@ class Session:
                     event["schema"] = True
                     event["report"] = exc.report
                 event["error"] = str(exc)[:350]
+                if isinstance(exc, EndpointAccessError):
+                    raise EndpointAccessError(f"{name} failed: {exc}") from exc
                 error = "\nCorrect this error and return the complete object: " + event["error"]
             finally:
                 event["seconds"] = round(time.monotonic() - start, 3)

@@ -3,6 +3,7 @@ import json
 import sys
 import tempfile
 import unittest
+import urllib.error
 from pathlib import Path
 from unittest.mock import patch
 
@@ -246,6 +247,23 @@ class Integration(unittest.TestCase):
             self.assertEqual(body["temperature"], 0.55)
             self.assertFalse(body["chat_template_kwargs"]["enable_thinking"])
             self.assertNotIn("private", (Path(tmp) / "attempts.jsonl").read_text())
+
+    def test_endpoint_access(self):
+        cfg = dict(settings.DEFAULTS["llm"], model="kokoro")
+        err = urllib.error.HTTPError(cfg["base_url"], 401, "API key required", {}, io.BytesIO())
+        with tempfile.TemporaryDirectory() as tmp, patch.dict("os.environ", {}, clear=True), patch(
+            "urllib.request.urlopen", side_effect=err
+        ) as url:
+            session = llm.Session(tmp, cfg)
+            with self.assertRaisesRegex(ValueError, "voice model"):
+                session.stage("story", "generate", "input", llm.narration)
+            url.assert_not_called()
+            cfg["model"] = "local-chat"
+            with self.assertRaisesRegex(llm.EndpointAccessError, "story failed: HTTP 401"):
+                session.stage("story", "generate", "input", llm.narration)
+            url.assert_called_once()
+            self.assertFalse(url.call_args.args[0].has_header("Authorization"))
+            self.assertIn("TOWN_API_KEY not sent", (Path(tmp) / "attempts.jsonl").read_text())
 
     def test_old_demo(self):
         plan = director.engine.Plan.from_data(local_clip.read(llm.ROOT / "examples/demo/plan.json"))

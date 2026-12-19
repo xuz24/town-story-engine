@@ -18,7 +18,9 @@ Run commands from the project root with the project's Python interpreter. Give s
 
 Claude Code coordinates the run. Python makes the sequential story, review, storyboard and action calls, then handles cameras, timing, offline narration and validation. It sends supported choices with each task. Do not write a second script, invent asset names, run `new` or `voice`, or edit generated files for a local clip.
 
-Use the requested model or the exact `llm.model` from `settings.json`. Claude Code's own model selection does not set the Python client. If needed, inspect the configured server's `/models` list under `llm.base_url`. Use the single matching ID or ask which model to use if ambiguous. For an override, append `--model "EXACT_SERVER_ID"` to every `local` invocation. Keep the configured offline voice. If the server is unavailable, report the blocker and preserve the clip. Never silently switch to a cloud service.
+Use the requested model or the exact `llm.model` from `settings.json`. Claude Code's own model selection does not set the Python client. If needed, inspect the configured server's `/models` list under `llm.base_url`. Choose a **chat model** matching the requested Gemma or Qwen variant. Never use `local_voice`, `voice.provider`, Kokoro, speech or embedding models as `--model`. If several chat IDs match, ask which to use. For an override, append `--model "EXACT_SERVER_ID"` to every `local` invocation. Keep the configured offline voice. If the server is unavailable, report the blocker and preserve the clip. Never silently switch to a cloud service.
+
+If Python reports HTTP 401 or 403, stop generation. Report the status and check the configured endpoint against the local oMLX server. Claude Code and Python are separate clients. Do not invent a key, retry the prompt, switch to manual staging or change server access settings. Once connectivity is restored, resume the same clip with the correct chat ID.
 
 For a new premise run only the first command. For a resume use only the second.
 

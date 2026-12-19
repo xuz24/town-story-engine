@@ -2,11 +2,14 @@
 
 Make **"In this town..."** story videos: the vertical Roblox-style Shorts where a weird rule runs a whole town.
 Blocky characters in real Roblox clothing, bouncy animation, a narrator, one-word captions, fast cuts. You
-describe the idea; **Claude writes it, stages it, voices it and renders it** on your own computer.
+can generate a clip from an idea on your own computer.
+
+**Using oMLX on a Mac mini?** Follow the [local generation and evaluation guide](LOCAL.md).
+The local CLI uses an OpenAI-compatible endpoint and offline narration. No Claude account is required for this path.
 
 ![The 33 characters that come with it](assets/cast_lineup.jpg)
 
-**Cost:** everything is free except Claude. You need a **Claude Pro plan** (or higher) to use Claude Code. Voices,
+**Claude workflow:** everything is free except Claude. You need a **Claude Pro plan** (or higher) to use Claude Code. Voices,
 music, Blender and all the tools are free.
 
 ---

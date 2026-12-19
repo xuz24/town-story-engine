@@ -37,6 +37,8 @@ ap.add_argument("--music-db", default="21", help="music bed level under the voic
 args = ap.parse_args()
 clip = os.path.abspath(args.clip)
 
+from local_clip import verify
+verify(clip)
 spec = importlib.util.spec_from_file_location("story", os.path.join(clip, "story.py"))
 story = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(story)
@@ -55,7 +57,7 @@ if not args.only_post:
             cmd += ["--quality", args.quality]
         env = dict(os.environ, SEG=str(i))
         r = subprocess.run(cmd, env=env, capture_output=True, text=True)
-        ok = "done ->" in r.stdout
+        ok = r.returncode == 0 and "done ->" in r.stdout
         print("segment %d %s %s" % (i, story.SEGMENTS[i][0], "ok" if ok else "FAILED"), flush=True)
         if not ok:
             print(r.stdout[-2000:], r.stderr[-2000:], flush=True)
@@ -78,7 +80,7 @@ for i, (name, t0, t1, set_name, fn) in enumerate(story.SEGMENTS):
     f0, f1 = story.frames_of(t0, t1)
     src = sorted(glob.glob(os.path.join(clip, "segs", str(i), "frames", "*.png")))
     if len(src) != f1 - f0:
-        print("segment %d has %d frames, expected %d" % (i, len(src), f1 - f0))
+        sys.exit("segment %d has %d frames, expected %d" % (i, len(src), f1 - f0))
     for k, s in enumerate(src[: f1 - f0]):
         pairs.append((s, os.path.join(fdir, "%04d.png" % (f0 + k + 1))))
     bake = json.load(open(os.path.join(clip, "segs", str(i), "bake.json")))
@@ -116,6 +118,8 @@ for k, w in enumerate(words):
     if text:
         caps.append([t0, t1, text, "word"])
 data = dict(fps=FPS, captions=caps, effects=[])
+if os.path.isfile(os.path.join(clip, "local.json")):
+    post.STYLES["word"]["base"] = 0.79  # leave the falling actor and speaker's hands visible
 post.captions(fdir, data)
 
 # ------------------------------------------------------------------ 4. audio + encode

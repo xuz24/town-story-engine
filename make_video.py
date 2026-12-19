@@ -1,5 +1,7 @@
 """One command for a whole "In this world" Short (bounce engine). Run from the project folder.
 
+    python make_video.py local <name> --text "premise" [--draft]   local chat model and offline voice (LOCAL.md)
+    python make_video.py draft <name>                           one-sample 180x320 preview
     python make_video.py new <name> --script my_script.txt      start a video from YOUR script (or --text "...")
     python make_video.py new <name>                             empty folder; write script.txt yourself / with the skill
     python make_video.py voice <name> [--target 89]             makes the narration from script.txt (free voice by
@@ -210,7 +212,7 @@ def cmd_demo(a):
     if a.final:
         _render(a, ["--res", "1080x1920", "--samples", "24", "--quality", "final", "--jobs", a.jobs])
     else:
-        _render(a, ["--res", "540x960", "--samples", "8", "--jobs", "4"])
+        _render(a, ["--res", "540x960", "--samples", "8", "--jobs", a.jobs])
     print()
     print("YOUR TEST VIDEO IS READY: " + os.path.join(d, "out.mp4"))
 
@@ -231,14 +233,17 @@ def cmd_cast():
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["new", "voice", "check", "preview", "final", "post", "dub", "cast", "demo"])
+    ap.add_argument("cmd", choices=["local", "draft", "new", "voice", "check", "preview", "final", "post", "dub", "cast", "demo"])
     ap.add_argument("name", nargs="?")
+    ap.add_argument("--model", help="local OpenAI-compatible model ID")
+    ap.add_argument("--rerun", choices=["story", "review", "board", "actions"])
+    ap.add_argument("--draft", action="store_true", help="render a 180x320 local preview")
     ap.add_argument("--script")
     ap.add_argument("--text")
     ap.add_argument("--target", type=float, default=89.0)
     ap.add_argument("--jobs", default=None)
     ap.add_argument("--redo", action="store_true", help="voice: make a new voice even if one exists")
-    ap.add_argument("--final", action="store_true", help="demo: full quality 1080x1920")
+    ap.add_argument("--final", action="store_true", help="demo or local: full quality 1080x1920")
     a = ap.parse_args()
     if a.cmd == "cast":
         return cmd_cast()
@@ -250,14 +255,35 @@ def main():
         return cmd_demo(a)
     if not a.name:
         ap.error("give the video's name, e.g.  python make_video.py %s my_video" % a.cmd)
-    if a.cmd == "new":
+    if a.cmd == "local":
+        import settings
+        sys.path.insert(0, os.path.join(B, "tools"))
+        import local_clip
+        if not re.fullmatch("[A-Za-z0-9_-]+", a.name):
+            ap.error("use letters, digits, underscores or hyphens for the clip name")
+        cfg = settings.load()
+        if a.model:
+            cfg["llm"]["model"] = a.model
+        try:
+            local_clip.generate(clip_dir(a.name), a.text, cfg, STUB, a.rerun)
+        except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as exc:
+            ap.error(str(exc))
+        if a.final:
+            a.cmd = "final"
+        elif a.draft:
+            a.cmd = "draft"
+        else:
+            return
+    if a.cmd == "draft":
+        _render(a, ["--res", "180x320", "--samples", "1", "--jobs", a.jobs])
+    elif a.cmd == "new":
         cmd_new(a)
     elif a.cmd == "voice":
         cmd_voice(a)
     elif a.cmd == "check":
         cmd_check(a)
     elif a.cmd == "preview":
-        _render(a, ["--res", "540x960", "--samples", "8", "--jobs", "4"])
+        _render(a, ["--res", "540x960", "--samples", "8", "--jobs", a.jobs])
         subprocess.run([sys.executable, os.path.join(B, "tools", "frame_qc.py"), clip_dir(a.name)])
     elif a.cmd == "final":
         _render(a, ["--res", "1080x1920", "--samples", "24", "--quality", "final", "--jobs", a.jobs])

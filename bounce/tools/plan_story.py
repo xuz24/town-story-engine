@@ -77,6 +77,15 @@ class Plan:
         self.tm = json.load(open(tp)) if os.path.exists(tp) else None
         self._time_beats()
 
+    @classmethod
+    def from_data(cls, data, timings=None):
+        """Compile an in-memory candidate before publishing it to a clip."""
+        import copy
+        plan = cls.__new__(cls)
+        plan.p, plan.tm = copy.deepcopy(data), timings
+        plan._time_beats()
+        return plan
+
     def _time_beats(self):
         beats = self.p["beats"]
         if self.tm:
@@ -481,6 +490,16 @@ def build_beat(plan, i):
     at = lambda v: _at(b, v, T0)  # noqa: E731
     dur = S.duration
     busy, falls, walkers, reactions = set(), [], [], []
+    # Settle before frame zero without replaying the previous beat's effects.
+    for name, state in b.get("initial", {}).items():
+        a = actors[name]
+        if state == "fallen":
+            FL.trip_fall(a, -1.0, direction=-1)
+        elif state == "seated":
+            SI.sit(a, -1.0)
+        else:
+            raise ValueError("unknown initial state " + str(state))
+        busy.add(name)
     for d in b.get("do", []):
         verb = d["do"]
         t = at(d.get("at", 0.0))
@@ -546,7 +565,7 @@ def build_beat(plan, i):
             A.shock(a, t)
             reactions.append((t, a))
         elif verb == "wave":
-            A.wave(a, t, side=d.get("side", "r"), face=d.get("face", "happy"))
+            A.wave(a, t, side=d.get("side", "r"), n=d.get("cycles", 2), face=d.get("face", "happy"))
         elif verb == "point":
             A.point(a, t, at_xy=tuple(d.get("xy", (0.0, 8.0))), face=d.get("face"))
         elif verb == "face":

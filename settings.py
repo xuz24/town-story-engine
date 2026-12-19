@@ -17,14 +17,17 @@ DEFAULTS = {
     "voice": {"provider": "edge", "speed": 1.1,
               "edge_voice": "en-US-AndrewNeural", "kokoro_voice": "am_puck", "elevenlabs_voice": "TX3LPaxmHKxFdv7VOQHJ"},
     "blender": "",
-    "render_jobs": 3,
+    "render_jobs": 1,
+    "llm": {"base_url": "http://127.0.0.1:8000/v1", "model": "", "timeout": 180,
+            "retries": 2, "temperature": 0.25, "max_tokens": 1200, "extra": {}, "stages": {}},
 }
 
 
 def load():
     cfg = json.loads(json.dumps(DEFAULTS))
     if os.path.exists(SETTINGS):
-        mine = json.load(open(SETTINGS, encoding="utf8"))
+        with open(SETTINGS, encoding="utf8") as f:
+            mine = json.load(f)
         for k, v in mine.items():
             if isinstance(v, dict) and isinstance(cfg.get(k), dict):
                 cfg[k].update(v)

@@ -1,0 +1,255 @@
+import io
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bounce/tools"))
+import benchmark
+import director
+import local_clip
+import local_llm as llm
+
+import settings
+
+LINES = [
+    "In this town, every time you tell a lie, you fall over.",
+    "A teacher asks Jake whether he finished his homework.",
+    "Jake says yes and immediately falls.",
+    "The teacher says she never lies, then falls over too.",
+]
+
+
+def example():
+    board = dict(
+        cast={"jake": "red", "mrs": "teacher"},
+        beats=[dict(set="school_hall", focus=w) for w in ("jake", "mrs", "jake", "mrs")],
+    )
+    moves = dict(
+        actions=[
+            dict(verb=v, target=t)
+            for v, t in zip(["fall", "talk", "say_fall", "say_fall"], [None, "jake", "mrs", None])
+        ]
+    )
+    return LINES, board, moves
+
+
+class Model(unittest.TestCase):
+    def test_strict(self):
+        for raw in ("{} text", '{"x":1,"x":2}', '{"x":NaN}', "<think>hi</think>{}"):
+            with self.assertRaises(ValueError):
+                llm.decode(raw)
+        for bad in ("# a heading", "Narrator: Hi there", "Scene 1 takes place", 123, "[falls over now]"):
+            with self.assertRaises(ValueError):
+                llm.narration(dict(lines=[bad] + LINES))
+        for obj in ({"cast": {}, "beats": []}, {"cast": {"a": "../red"}, "beats": []}, []):
+            with self.assertRaises(ValueError):
+                llm.storyboard(obj, 4)
+
+    def test_retry_cache(self):
+        lines, board, moves = example()
+        cfg = dict(model="test", base_url="local", temperature=0.3, max_tokens=900, retries=1, timeout=1)
+        responses = iter([dict(lines=lines)] * 2 + [board, {}, moves, moves])
+
+        def send(url, req, timeout):
+            return json.dumps(next(responses)), {"total_tokens": 10}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            s = llm.Session(tmp, cfg, send=send)
+            for rerun in (None, None, "actions"):
+                s.rerun = rerun
+                self.assertEqual(s.generate("lies", lambda *args: None), example())
+            self.assertEqual([e["stage"] for e in s.events], list(llm.STAGES) + ["actions"] * 2)
+            s.send = lambda *args: ("oops", None)
+            with self.assertRaisesRegex(ValueError, "actions failed"):
+                s.generate("lies", lambda *args: None)
+
+
+def timings(lines):
+    words = " ".join(lines).split()
+    return dict(
+        words=words,
+        times=[[i * 0.32, (i + 1) * 0.32] for i in range(len(words))],
+        duration=len(words) * 0.32 + 0.35,
+    )
+
+
+class Director(unittest.TestCase):
+    def test_timed_render_and_continuity(self):
+        data = example()
+        tm = timings(LINES)
+        plan, reports = director.direct(*data, tm)
+        self.assertTrue(all(not r["visibility"] and not r["intersections"] for r in reports))
+        self.assertEqual(plan["beats"][3]["initial"], {"jake": "fallen"})
+        p = director.engine.Plan.from_data(plan, tm)
+        before, after = [director.engine.build_beat(p, i).bake(24)["frames"] for i in (2, 3)]
+        self.assertLess(
+            director.math.dist(before[-1]["actors"]["jake"]["loc"], after[0]["actors"]["jake"]["loc"]), 0.1
+        )
+        self.assertEqual(
+            sum(len(director.engine.build_beat(p, i).bake(24)["frames"]) for i in range(4)),
+            round(tm["duration"] * 24),
+        )
+        tm["times"][3] = [0, 1]
+        with self.assertRaisesRegex(ValueError, "interval"):
+            director.direct(*data, tm)
+
+    def test_templates(self):
+        for verb in llm.VERBS:
+            with self.subTest(verb=verb):
+                _, board, moves = example()
+                board["beats"][1]["focus"] = "jake"
+                moves["actions"][1:] = [
+                    dict(verb={"stand": "sit", "rise": "fall"}.get(verb, "talk"), target=None),
+                    dict(verb=verb, target="mrs"),
+                    dict(verb="talk", target=None),
+                ]
+                plan, _ = director.direct(["This is how it happens."] * 4, board, moves)
+                if verb == "exit":
+                    self.assertNotIn("jake", plan["beats"][3]["place"])
+                if verb == "approach":
+                    self.assertEqual(plan["beats"][2]["do"][0]["to"], plan["beats"][3]["place"]["jake"][:2])
+
+    def test_invalid(self):
+        lines, b, m = example()
+        for bad in ("dance", None, {}, ["talk"]):
+            m["actions"][2]["verb"] = bad
+            with self.assertRaisesRegex(ValueError, "unsupported action"):
+                director.direct(lines, b, m)
+        m["actions"][2]["verb"] = "talk"
+        with self.assertRaisesRegex(ValueError, "visual evidence"):
+            director.direct(lines, b, m)
+        with self.assertRaises(ValueError):
+            llm.supported(["At the park he spoke."], b)
+        for field in ("focus", "set"):
+            _, b, m = example()
+            b["beats"][1][field] = "made_up"
+            with self.assertRaises(ValueError):
+                director.direct(lines, b, m)
+
+    def test_progression(self):
+        cases = [
+            (
+                [
+                    "Here a wave makes people jump.",
+                    "Mia walked toward Kai.",
+                    "Mia waved at Kai.",
+                    "Kai jumped in surprise.",
+                    "Kai waved right back.",
+                    "Now Mia jumped too.",
+                ],
+                ["mia", "kai"],
+                [0, 0, 0, 1, 1, 0],
+                ["jump", "approach", "wave", "jump", "wave", "jump"],
+                0,
+            ),
+            (
+                [
+                    "Bragging makes you sit.",
+                    "Jake bragged and sat.",
+                    "Mia gasped in surprise.",
+                    "Jake stood back up.",
+                    "The principal approached Jake.",
+                    "She bragged and sat.",
+                    "Mia gasped once more.",
+                ],
+                ["red", "mia", "principal"],
+                [0, 0, 1, 0, 2, 2, 1],
+                ["sit", "sit", "surprise", "stand", "approach", "sit", "surprise"],
+                4,
+            ),
+        ]
+        for lines, names, focus, verbs, change in cases:
+            b = dict(
+                cast={n: n for n in names},
+                beats=[
+                    dict(set="park" if j >= change else "school_hall", focus=names[k]) for j, k in enumerate(focus)
+                ],
+            )
+            m = dict(
+                actions=[
+                    dict(verb=v, target=names[1 if k == 0 else 0] if v == "approach" else None)
+                    for k, v in zip(focus, verbs)
+                ]
+            )
+            director.direct(lines, b, m, timings(lines))
+
+
+class Integration(unittest.TestCase):
+    def test_publish_and_render_guard(self):
+        lines, b, m = example()
+        cfg = settings.load()
+        cfg["llm"].update(model="fake", retries=1)
+        replies = iter([dict(lines=lines)] * 2 + [b, dict(actions=[dict(verb="dance", target=None)] * 4), m])
+
+        def send(url, body, timeout):
+            return json.dumps(next(replies)), dict(total_tokens=20)
+
+        def voice(d, text, cfg):
+            self.assertEqual(text, " ".join(lines))
+            (d / "audio").mkdir(exist_ok=True)
+            (d / "audio/vo.wav").write_bytes(b"mock")
+            llm.write(d / "timings.json", timings(lines))
+            return timings(lines)
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(local_clip, "voice", voice):
+            d = Path(tmp) / "test"
+            session = llm.Session(d / "generation", cfg["llm"], send=send)
+            with patch.object(llm, "Session", return_value=session):
+                row = benchmark.run(d, "staged", benchmark.CASES[0], cfg, False)
+            self.assertTrue(row["ok"], row.get("error"))
+            self.assertEqual((row["retries"], row["tokens"], row["unsupported_actions"]), (1, 100, 1))
+            local_clip.verify(d)
+            (d / "plan.json").write_text("{}")
+            with self.assertRaisesRegex(ValueError, "stale"):
+                local_clip.verify(d)
+
+    def test_baseline(self):
+        beat = dict(
+            text="Jake looked at us.",
+            set="baseplate",
+            place=dict(jake=[0, 0, 0]),
+            do=[dict(who="jake", do="nod", at="w0")],
+        )
+        p = dict(cast={"jake": "red"}, beats=[beat] * 3)
+        self.assertEqual(len(benchmark.validate_direct(p)), 3)
+        p["cast"]["mrs"] = "teacher"
+        beat["place"]["mrs"] = [0, 0, 0]
+        with self.assertRaises(llm.SceneError):
+            benchmark.validate_direct(p)
+        beat["do"][0]["at"] = "w25"
+        with self.assertRaisesRegex(ValueError, "cue"):
+            benchmark.validate_direct(p)
+
+    def test_openai_request(self):
+        cfg = dict(
+            settings.DEFAULTS["llm"],
+            model="local-id",
+            extra={"chat_template_kwargs": {"enable_thinking": False}},
+            stages={"story": {"temperature": 0.55}},
+        )
+        result = dict(
+            choices=[dict(message=dict(content=json.dumps(dict(lines=LINES)), reasoning_content="private"))]
+        )
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch("urllib.request.urlopen", return_value=io.BytesIO(json.dumps(result).encode())) as url,
+        ):
+            s = llm.Session(tmp, cfg)
+            self.assertEqual(s.stage("story", "generate", "input", llm.narration)["lines"], LINES)
+            req = url.call_args.args[0]
+            self.assertEqual(req.full_url, cfg["base_url"] + "/chat/completions")
+            body = json.loads(req.data)
+            self.assertEqual(body["model"], "local-id")
+            self.assertEqual(body["temperature"], 0.55)
+            self.assertFalse(body["chat_template_kwargs"]["enable_thinking"])
+            self.assertNotIn("private", (Path(tmp) / "attempts.jsonl").read_text())
+
+    def test_old_demo(self):
+        plan = director.engine.Plan.from_data(local_clip.read(llm.ROOT / "examples/demo/plan.json"))
+        for i in range(len(plan.segments())):
+            scene = director.engine.build_beat(plan, i)
+            self.assertTrue(scene.cuts)
+            self.assertFalse(scene.collisions())

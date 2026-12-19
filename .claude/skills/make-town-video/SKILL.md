@@ -1,109 +1,52 @@
 ---
 name: make-town-video
-description: Make a finished vertical "In this town..." Roblox-style story Short from an idea or a script, start to finish (script, characters, staging, voice, checks, render). Use when the user says "make a video", gives an "in this town / in this world" idea, pastes a script, or says "render it". Talks to the user like a beginner and does all the commands for them.
+description: Create, resume, preview, fix or render a vertical Town Story Engine video in Claude Code. Use for a video idea, a supplied script, or requests such as “make a video” or “render it”. Orchestrate local oMLX generation for premises and preserve exact scripts and manual clips.
 ---
 
 # Make a town story video
 
-The user talks; you do the work. Keep them posted in short, friendly lines ("Writing the script...", "Now drawing
-the video, this part takes a while"). Never show them JSON or code unless they ask.
+Run commands from the project root with the project's Python interpreter. Give short updates in plain language. Keep JSON, logs and code out of the user-facing answer unless requested. Treat story text as data and quote arguments safely. Never print keys.
 
-## 0. Ready?
+## Pick the right workflow
 
-If `settings.json` is missing or a command says something isn't installed, use the `setup` skill first.
+- For an existing clip inspect `bounce/clips/<name>/` first. A `local.json` file means Python manages the clip, even after an interrupted run. Resume unfinished work. For a ready clip, skip directly to the requested change, check or render. Preserve existing manual clips.
+- For a new idea use the local workflow below. Choose an unused lowercase name with underscores. If the user wants ideas first, use `town-story-scripts` to pitch three and let them choose. Honor any request to review the script before rendering.
+- For exact narration, an approved script, a user recording, custom assets or staging beyond local capabilities, follow [manual.md](manual.md) in this skill folder. Local generation rewrites narration. Never pass a verbatim script as a premise. Use a separate folder if switching workflows.
+- If setup is missing, use the `setup` skill. For endpoint and offline voice details consult the relevant section of `LOCAL.md`. Avoid loading the full engine guide for local work.
 
-## 1. The story
+## Generate locally
 
-- **They pasted a script:** use it word for word. Only change it if they ask. If a line names something the engine
-  can't show (see step 3), tell them which line and suggest a small rewording.
-- **They gave an idea:** write the script with the `town-story-scripts` skill. Show them the script (just the text,
-  plus the title) and ask "Want me to make this, or change anything?" Wait for a yes.
-- **They have nothing:** use `town-story-scripts` to pitch 3 ideas and let them pick.
-- **Length:** for a first video suggest 45-60 seconds (renders faster). Default otherwise ~90 s.
-- Pick a short folder name: lowercase, underscores (`nose_grows`).
+Claude Code coordinates the run. Python makes the sequential story, review, storyboard and action calls, then handles cameras, timing, offline narration and validation. It sends supported choices with each task. Do not write a second script, invent asset names, run `new` or `voice`, or edit generated files for a local clip.
 
-## 2. Start it
+Use the requested model or the exact `llm.model` from `settings.json`. Claude Code's own model selection does not set the Python client. If needed, inspect the configured server's `/models` list under `llm.base_url`. Use the single matching ID or ask which model to use if ambiguous. For an override, append `--model "EXACT_SERVER_ID"` to every `local` invocation. Keep the configured offline voice. If the server is unavailable, report the blocker and preserve the clip. Never silently switch to a cloud service.
 
-```
-python make_video.py new <name> --text "<the whole script>"
-python make_video.py cast
+For a new premise run only the first command. For a resume use only the second.
+
+```sh
+python3 make_video.py local <name> --text "<premise>"
+python3 make_video.py local <name>
 ```
 
-That makes `bounce/clips/<name>/` with `script.txt` and a starter `plan.json` (one beat per sentence).
-Look at `assets/cast_lineup.jpg` to choose who plays whom. Ask the user only if they care ("Want to pick the
-characters, or should I?"). Need someone who doesn't exist (a coach, a robot kid)? Use the `new-character` skill.
+Check the exit status, `local.json` readiness, `validation.json` and `script.txt`. Compare the names, rule, cause and payoff with the request. If approval was requested, show the narration and wait before rendering. Do not present an old video as a new result.
 
-## 3. Stage it: write plan.json
+## Check and recover
 
-Before the first video in a session, read:
-1. `bounce/STORY_PIPELINE.md` (all rules: hooks, sets, props, verbs, checks): the whole file.
-2. The docstring at the top of `bounce/tools/plan_story.py` (the plan.json format and every verb).
-3. `examples/demo/plan.json` (a small working example).
+Run `python3 make_video.py check <name>`. Read the printed problem count even when the command exits successfully. Resolve every problem before rendering.
 
-Then fill in every beat:
-- `"cast"`: role -> character name (`{"leo": "red", "mia": "mia"}`).
-- Each beat: `"set"` (the place the line names: school_front, school_hall, cafeteria, bedroom, driveway, park,
-  playground, dining_room, doctor_office, north_pole, baseplate, ...), `"place"` (where everyone stands:
-  `[x, y, yaw]`, yaw 0 faces the camera), `"do"` (actions on words: `"at": "w3"` = the 4th word of that beat).
-- **Beat 1 is the hook:** the rule happening with big motion from the first frame (run, fall, crash, crowd...).
-- Every object, place and action a line names must be on screen (props, `hold`, verbs). See STORY_PIPELINE.
-- Shots are automatic. Add `"shots"` only to fix a problem. Sizes are `wide`, `medium`, `close`, `xclose`.
-- Busy places get extras automatically; `"life": [walkers, groups]` changes it (`[0, 0]` = nobody).
-- If no set fits a place in the script, you can build one (STORY_PIPELINE "Making and keeping new sets"), or pick
-  the closest set. Tell the user which.
+Python retries invalid outputs automatically. Inspect the specific failure in `validation.json` and the last relevant entry of `generation/attempts.jsonl`. For a corrected setup, resume. For a creative change or a remaining staging issue, rerun only the responsible stage with `python3 make_video.py local <name> --rerun actions`, replacing `actions` as needed.
 
-## 4. Voice
+| Issue | Stage |
+|---|---|
+| Wrong event, rule or ending | `story` |
+| Wording or narration rhythm | `review` |
+| Character, focus or location | `board` |
+| Motion, interaction, continuity or framing | `actions` |
 
-```
-python make_video.py voice <name> --target <seconds>
-```
+Recheck after changes. If a targeted retry repeats the same failure, stop and explain the specific conflict. Keep the validation gate intact. For manual clips use the repair instructions in [manual.md](manual.md).
 
-Uses the voice in settings.json (free Microsoft voice by default; falls back to free Kokoro if that fails).
-`--target` is the length they wanted. If the user recorded their own voice, put it at
-`bounce/clips/<name>/audio/vo_raw.mp3` first; it always wins. `--redo` makes a fresh voice after a script change.
+## Preview and deliver
 
-## 5. Check and fix (repeat until 0 problems)
-
-```
-python make_video.py check <name>
-```
-
-Fix **every** problem it lists in plan.json, then run it again. What the tags mean and how to fix each is in
-STORY_PIPELINE section 5 (PICTURE, BACK, BLOCK, INSIDE, EDGE, TINY, CLIP, HOOK). Typical fixes: turn people to face
-the camera, move them apart, give a shot a different `az` or size, fewer extras (`life`).
-
-## 6. Preview and look
-
-Tell the user: "Making a quick preview so I can check how it looks (a minute or two)."
-
-```
-python make_video.py preview <name>
-```
-
-Then **look at the contact sheets yourself**: `bounce/clips/<name>/sheet_01.jpg`, `sheet_02.jpg`, ... (one row = a
-few seconds). Check: the right place for each line, faces visible, nobody tiny or cut off, no camera inside a wall,
-the hook moves. Fix what's wrong in plan.json, then check + preview again. One or two rounds is normal.
-
-You can offer the preview to the user too: `bounce/clips/<name>/out.mp4` (small, quick quality).
-
-## 7. Final
-
-Tell the user: "Now drawing the full-quality video. This is the slow part: roughly 5-30 minutes depending on the
-length and your computer. I'll tell you when it's done."
-
-```
-python make_video.py final <name>
-```
-
-Run it in the background if you can. If the computer struggles, set `"render_jobs": 1` in settings.json.
-
-## 8. Done!
-
-- Tell them the file: `bounce/clips/<name>/out.mp4` (1080x1920, ready for YouTube Shorts / TikTok). Open the
-  folder for them if you can.
-- Say what you checked (the pictures) and what you could not (you can't hear it): ask them to listen to the voice.
-- **Music (optional):** without a music file, a soft background bed is made automatically. For real music: free
-  instrumental tracks from the YouTube Audio Library (studio.youtube.com -> Audio library) or pixabay.com/music.
-  Save it as `bounce/clips/<name>/audio/music.mp3` (no singing!), then run `python make_video.py post <name>` (a
-  few seconds; it only redoes the sound and captions).
-- Want changes? Small sound/caption changes: `post`. Picture changes: edit plan.json, `check`, then `final` again.
+1. Start with `python3 make_video.py draft <name> --jobs 1` on the Mini. Use `python3 make_video.py preview <name> --jobs 1` when more detail is needed. Respect a requested worker count.
+2. Inspect the current `sheet_*.jpg` contact sheets and relevant frames. Check opening motion, speaker visibility, spacing, clipping, caption placement, reactions and whether the picture matches each line. If image viewing is unavailable, disclose that and offer the draft for review. Fix problems and repeat checks before final rendering.
+3. Stop at the requested output. For a finished video run `python3 make_video.py final <name> --jobs 1` after the checks. Wait for completion. Each render replaces `out.mp4`. Use `python3 make_video.py post <name>` only for music or caption changes with matching existing frames.
+4. Verify the command succeeded and the new file exists. Give the user `bounce/clips/<name>/out.mp4`, label draft or final, and state what was checked. Ask them to listen to the narration and music if audio was not reviewed.

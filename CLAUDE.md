@@ -34,7 +34,10 @@ If `settings.json` does not exist yet, the user has not been set up: start with 
 python setup_check.py [--fix]                        is everything installed? (--fix installs what's missing)
 python make_video.py demo                            the built-in test video
 python make_video.py cast                            who can be in a video (picture: assets/cast_lineup.jpg)
-python make_video.py new <name> --text "script..."   start a video
+python make_video.py local <name> --text "idea..."   local premise, offline voice and validated staging
+python make_video.py local <name>                    resume a local clip, optional --rerun actions
+python make_video.py draft <name> --jobs 1           inexpensive preview with contact sheets
+python make_video.py new <name> --text "script..."   manual path for an exact script
 python make_video.py voice <name> --target <sec>     narration (free voice by default) + word timings
 python make_video.py check <name>                    finds staging problems: fix every one
 python make_video.py preview <name>                  quick low-res render + contact sheets to look at
@@ -44,10 +47,11 @@ python new_character.py ...                          make a character (see CHARA
 
 ## Rules for every video (the house style)
 
-Full rules: **bounce/STORY_PIPELINE.md**. Read it before staging a video. The main ones:
+Follow `make-town-video` for local generation. Python stages new premises and manages clips with
+`local.json`. Keep their generated files intact. For manual staging read **bounce/STORY_PIPELINE.md**.
 
 - **Hook:** the rule is visible and something big moves in the first second.
-- **Places:** every line plays in the place it names; backgrounds have extras (`life`); no shot over 3 s.
+- **Places:** every line plays in the place it names; local clips use cast reactions and manual clips can use extras (`life`); no shot over 3 s.
 - **The picture shows what the line says:** every object, place and action a line names is on screen. `check`
   enforces it.
 - **No overlaps, no back-of-head shots, nothing blocked or tiny.** `check` reports all of it.

@@ -30,7 +30,6 @@ Full rules: bounce/STORY_PIPELINE.md.
 import argparse
 import glob
 import json
-import math
 import os
 import re
 import subprocess
@@ -110,39 +109,6 @@ def _story(d):
     return m
 
 
-def _prop_xyz(path, t):
-    """Position of a moving prop at time t from its path [(t, x, y, yaw[, z]), ...] (clamped at the ends)."""
-    keys = sorted(path, key=lambda k: k[0])
-    pt = lambda k: (k[1], k[2], k[4] if len(k) > 4 else 0.0)
-    if t <= keys[0][0]:
-        return pt(keys[0])
-    for k0, k1 in zip(keys, keys[1:]):
-        if t <= k1[0]:
-            u = (t - k0[0]) / max(1e-6, k1[0] - k0[0])
-            return tuple(a + (b - a) * u for a, b in zip(pt(k0), pt(k1)))
-    return pt(keys[-1])
-
-
-def _hook_action(S, secs=1.0, fps=24):
-    """Does something big happen in the hook's first second? Any of: a person moves 2.5+ studs (run, fall, launch,
-    crowd surge; measured as the farthest point from where they started, so a fall-and-bounce counts), a moving
-    prop travels 2.5+ studs (crash, thrown object, vehicle), or a body visibly changes size (girth 0.3+)."""
-    fr = S.bake(fps)["frames"][:int(secs * fps)]
-    people = size = 0.0
-    for n in fr[0]["actors"]:
-        p0, g0 = fr[0]["actors"][n]["loc"], fr[0]["actors"][n].get("girth", 0.0)
-        for f in fr:
-            people = max(people, math.dist(p0, f["actors"][n]["loc"]))
-            size = max(size, abs(f["actors"][n].get("girth", 0.0) - g0))
-    props = 0.0
-    for p in S.props:
-        if p.get("path") and len(p["path"]) > 1:
-            q0 = _prop_xyz(p["path"], 0.0)
-            props = max(props, max(math.dist(q0, _prop_xyz(p["path"], j / fps)) for j in range(len(fr))))
-    ok = people >= 2.5 or props >= 2.5 or size >= 0.3
-    return ok, "people move max %.1f studs, props %.1f, size change %.2f" % (people, props, size)
-
-
 def cmd_check(a):
     """Build every beat without rendering. Problems: collisions, a hook with no motion in its first second,
     shots longer than 3 s, unknown sets."""
@@ -180,7 +146,7 @@ def cmd_check(a):
             if c1 - c0 > 3.05:
                 msgs.append("shot %.1f-%.1fs is %.1fs long (max 3 s)" % (c0, c1, c1 - c0))
         if i == 0:
-            ok, what = _hook_action(S)
+            ok, what = shot_check.hook_action(S)
             if not ok:
                 msgs.append("HOOK: nothing big happens in the first second (%s): stage this premise's own action "
                             "at w0 (a fall, crowd surge, crash, prop flying in, growing...)" % what)

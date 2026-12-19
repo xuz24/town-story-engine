@@ -291,7 +291,7 @@ class SkillStages(unittest.TestCase):
         return self.runner(self.d, step, json.dumps(data), premise, target, self.cfg, "stub")
 
     def test_twelve_beats_resume_and_corrections(self):
-        lines = ["Jake told the whole truth."] * 12
+        lines = ["Jake told the whole truth this time."] * 12
         script = {"lines": lines}
         self.assertEqual(self.submit("story", script)["draft"], lines)
         self.assertEqual(self.submit("review", script)["missing"], [str(i) for i in range(1, 13)])
@@ -312,10 +312,12 @@ class SkillStages(unittest.TestCase):
         self.assertEqual(self.state.read_bytes(), before)
         self.assertEqual(self.submit("actions", {"actions": {"7": act}})["next"], "build")
         self.assertEqual(self.submit("board", {"beats": {"4": dict(beat, set="school_hall")}})["missing"], ["4"])
-        self.assertEqual(self.submit("review", {"lines": LINES})["next"], "board")
+        self.assertEqual(self.submit("review", {"lines": LINES * 2})["next"], "board")
         self.assertNotIn("actions", local_clip.read(self.state))
 
     def test_no_second_client(self):
+        self.d = self.d.parent / "short"
+        self.submit(premise="Lies", target=13)
         lines, board, moves = example()
 
         def indexed(rows):
@@ -323,7 +325,7 @@ class SkillStages(unittest.TestCase):
 
         def offline(d, text, cfg, target):
             self.assertEqual(text, " ".join(lines))
-            self.assertEqual(target, 30)
+            self.assertEqual(target, 13)
             (d / "audio").mkdir()
             (d / "audio/vo.wav").write_bytes(b"mock")
             times = timings(lines)
@@ -359,3 +361,79 @@ class SkillStages(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "fresh clip"):
             self.submit(premise="Lies")
         self.assertEqual((self.d / "script.txt").read_text(), "old")
+
+    def test_short_review_and_loop(self):
+        self.cfg.update(local_voice="kokoro", voice=dict(speed=1.1))
+        info = self.submit("story", dict(lines=LINES))
+        self.assertEqual(info["suggested_words"], 101)
+        with self.assertRaisesRegex(ValueError, "37 words"):
+            self.submit("review", dict(lines=LINES))
+        with self.assertRaisesRegex(ValueError, "STOP"):
+            self.submit("review", dict(lines=LINES))
+        with self.assertRaisesRegex(ValueError, "words"):
+            self.submit("review", dict(lines=LINES[:3]))
+        with self.assertRaisesRegex(ValueError, "STOP"):
+            self.submit("review", dict(lines=LINES))
+        with self.assertRaisesRegex(ValueError, "after two corrections"):
+            self.submit("review", dict(lines=LINES[1:]))
+        self.assertEqual(self.submit()["next"], "review")
+        self.assertEqual(self.submit("review", dict(lines=LINES * 3))["next"], "board")
+
+    def test_reported_leo_sequence(self):
+        self.d = self.d.parent / "leo"
+        self.submit(premise="In this town every lie makes you fall.")
+        lines = [
+            "In this town, every lie makes you fall.",
+            "Leo told Sarah he finished his work.",
+            "Suddenly, Leo hit the ground with a thud.",
+            "Sarah looked at him, shocked.",
+            "Leo sighed and admitted he hadn't.",
+            "He fell again, landing flat on his face.",
+        ]
+        self.submit("story", dict(lines=lines))
+        self.submit("review", dict(lines=lines))
+        board = {
+            str(i): dict(set="school_front" if i == 1 else "school_hall", focus=n)
+            for i, n in enumerate("ben nora ben nora ben ben".split(), 1)
+        }
+        info = self.submit("board", dict(cast=dict(leo="ben", sarah="nora"), beats=board))
+        self.assertEqual(info["focus"]["2"], "leo")
+        self.assertEqual(info["targets"]["2"], ["sarah", None])
+        self.assertEqual(info["hints"]["1"], ["fall"])
+        moves = {
+            str(i): dict(verb=v, target="nora" if i == 2 else None)
+            for i, v in enumerate("say_fall talk fall surprise talk say_fall".split(), 1)
+        }
+        self.submit("actions", dict(actions=moves))
+        with (
+            patch.object(local_clip, "voice", return_value=timings(lines)),
+            patch.object(local_clip, "publish") as publish,
+        ):
+            self.assertEqual(self.submit("build")["next"], "check")
+            plan = publish.call_args.args[2]
+            fall = next(a for a in plan["beats"][0]["do"] if a["do"] == "fall")
+            self.assertTrue(0.57 <= fall["at"] < 1)
+            self.assertIn("get_up", [a["do"] for a in plan["beats"][4]["do"]])
+            self.submit("actions", dict(actions={"1": dict(verb="reveal", target=None)}))
+            self.assertTrue(self.submit("build")["repairs"])
+            self.assertEqual(publish.call_args.args[2]["beats"][0]["do"][0]["do"], "fall")
+
+    def test_hook_preflight_before_voice(self):
+        script = dict(lines=["Jake spoke to his best friend today."] * 12)
+        self.submit("story", script)
+        self.submit("review", script)
+        self.submit(
+            "board",
+            dict(
+                cast=dict(jake="red"), beats={str(i): dict(set="school_hall", focus="jake") for i in range(1, 13)}
+            ),
+        )
+        self.submit("actions", dict(actions={str(i): dict(verb="talk", target=None) for i in range(1, 13)}))
+        with patch.object(local_clip, "voice") as voice:
+            with self.assertRaisesRegex(ValueError, "HOOK"):
+                self.submit("build")
+            with patch.object(director, "direct") as direct:
+                with self.assertRaisesRegex(ValueError, "STOP"):
+                    self.submit("build")
+                direct.assert_not_called()
+            voice.assert_not_called()

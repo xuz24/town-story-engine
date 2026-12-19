@@ -49,7 +49,10 @@ if fit:
     speed = d0 / max(0.1, target - 0.15)
     if not 0.8 <= speed <= 1.25:
         edit = "lengthen" if speed < 0.8 else "shorten"
-        sys.exit(f"Voice is {d0:.1f}s for {target:g}s. Revise review to {edit} the narration.")
+        count = len(open(script, encoding="utf8").read().split())
+        suggested = round(count * (target - 0.15) / max(0.01, d0))
+        sys.exit(f"Voice is {d0:.1f}s for {target:g}s. Revise review to {edit} the narration "
+                 f"from {count} to about {suggested} words. Preserve the premise.")
 else:
     speed = min(1.25, max(1.0, d0 / target))
 tight = os.path.join(A, "_tight.wav")

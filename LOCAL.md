@@ -10,6 +10,10 @@ Submit each JSON object on stdin to `python3 make_video.py stage sample STEP`. S
 
 Run `python3 make_video.py stage sample build` when all IDs are filled. It checks the animation before voice synthesis and again after alignment. A requested target permits a tempo factor of 0.8–1.25 with a short silence at the end. A larger adjustment requires revising the script. Use `check`, `draft` and `final` as usual.
 
+A timed review gets an early word-count check using an estimated speaking rate. The actual audio determines final timing. For a fall rule, choose `fall` for the opening demonstration. The director checks motion before TTS and again after alignment. It corrects a static opening on a fall rule, leaves room for speech on `say_fall` and can get a fallen speaker up before dialogue.
+
+Python remembers the last three failed validations per step in `generation/corrections.json`. Repeated failed inputs are rejected before more work. An unchanged failure or three failed attempts signals `STOP` to Claude Code. A corrected submission can resume the clip. The skill cannot interrupt a model that keeps generating text without calling a tool.
+
 ## Optional direct oMLX client and benchmarks
 
 The following configuration applies to `make_video.py local` and the benchmark suite. It is independent of the Claude Code skill.

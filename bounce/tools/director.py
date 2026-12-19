@@ -161,7 +161,7 @@ def cue_time(verb, words, b, start, duration):
     return 0.08
 
 
-def direct(lines, board, moves, tm=None):
+def direct(lines, board, moves, tm=None, *, check_hook=False):
     narration(dict(lines=lines))
     storyboard(board, len(lines))
     actions(moves, board)
@@ -204,7 +204,7 @@ def direct(lines, board, moves, tm=None):
         ensure(who not in absent and target not in absent, "actor has exited or hasn't entered")
         state = states.get(who)
         if state == "fallen":
-            ensure(verb == "rise", "fallen actor needs rise")
+            ensure(verb in {"rise", "talk"}, "submit rise for this beat before another physical action")
         elif state == "seated":
             ensure(verb in {"talk", "stand"}, "seated actor needs stand")
         else:
@@ -240,9 +240,14 @@ def direct(lines, board, moves, tm=None):
             idx = next(
                 (j for j, w in enumerate(words) if w in ("fell", "fall", "falls", "falling")), len(words) - 1
             )
-            impact = 0.36 if i == 0 else min(duration - 0.38, max(0.27, b["_wt"][idx] - start / FPS))
-            if verb == "say_fall":
-                ensure(impact >= 0.57, "allow time to speak before fall")
+            # The hook is a cutaway. Leave room for the nod AND land within the first second.
+            latest = duration - 0.38
+            with_speech = verb == "say_fall" and latest >= 0.57
+            if i == 0:
+                impact = min(latest, 0.72 if with_speech else 0.36)
+            else:
+                impact = min(latest, max(0.57 if with_speech else 0.27, b["_wt"][idx] - start / FPS))
+            if with_speech:
                 add("nod")
                 add("face", face="smug")
             add("fall", impact, direction=-1, face="shock")
@@ -264,8 +269,14 @@ def direct(lines, board, moves, tm=None):
             else:
                 del states[who]
         elif verb == "talk":
-            add("nod")
-            add("face", face="talk")
+            speech = 0.08
+            if state == "fallen":
+                ensure(duration >= 1.0, "use rise alone on this short beat")
+                add("get_up")
+                del states[who]
+                speech = 0.58
+            add("nod", speech)
+            add("face", speech, face="talk")
             add("face", duration - 0.16, face="neutral")
             if not state:
                 add("pose", pose="shrug" if "?" in b["text"] else "hips")
@@ -297,6 +308,8 @@ def direct(lines, board, moves, tm=None):
             b["shots"] = shots(verb, who, other, duration, impact, angle, j > 0, cue)
             if wave_jump:
                 b["shots"][0].update(on=[who, other], size="group")
+            if state == "fallen" and verb == "talk":
+                b["shots"] = shots("rise", who, None, duration, None, angle, True, cue)
             if j and not wave_jump and len(b["shots"]) > 1 and b["shots"][0]["size"] == "group":
                 b["shots"][0]["on"] = who
                 b["shots"][0]["size"] = "wide"
@@ -306,6 +319,10 @@ def direct(lines, board, moves, tm=None):
                 break
         if any(report.values()):
             raise SceneError(f"beat {i + 1} {verb} unsafe {report}", report)
+        if i == 0 and check_hook:
+            ok, detail = shot_check.hook_action(scene)
+            ensure(ok, f"HOOK: {detail}. Patch action 1 only. Use fall for a fall rule, "
+                       "or choose a visible jump, walk or run that illustrates the premise.")
         actor = next(x for x in scene.actors if x.name == who)
         if verb in MOVING:
             ensure(math.dist(actor.world(duration - 1 / FPS)["loc"][:2], dest) < 0.18, "movement truncated")

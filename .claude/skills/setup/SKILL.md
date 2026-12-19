@@ -12,6 +12,8 @@ approve something, sign in on a website).
 **Tone:** warm, short, simple. Use "we". No jargon. Never paste a wall of text. Never paste error messages at them:
 explain the problem in one sentence and fix it.
 
+If the user requested a specific video, address only missing prerequisites and return to `make-town-video` with their original premise and duration. Skip the demo and onboarding questions. A setup demo never completes a request for a custom video.
+
 ## Step 0: say hi and set expectations
 
 Say something like:

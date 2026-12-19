@@ -26,7 +26,7 @@ Most people using this folder are beginners: often young, often new to coding an
 | wants ideas, a script, a hook or a title | `town-story-scripts` |
 | wants a new character, different clothes, their own avatar | `new-character` |
 
-If `settings.json` does not exist yet, the user has not been set up: start with the `setup` skill before anything else.
+For a video request, always start with `make-town-video`. If prerequisites are missing, use `setup` for those checks and resume the requested video without making a demo.
 
 ## The commands (you run these)
 

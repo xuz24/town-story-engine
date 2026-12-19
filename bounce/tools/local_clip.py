@@ -34,7 +34,8 @@ def verify(folder):
 
         validate_direct(read(d / "plan.json"), read(d / "timings.json"))
     else:
-        plan, _ = director.direct(*bundle["semantic"], read(d / "timings.json"))
+        plan, _ = director.direct(*bundle["semantic"], read(d / "timings.json"),
+                                  check_hook=(d / "generation/skill.json").exists())
         require(plan == read(d / "plan.json"), "scene changed since validation, rerun local")
 
 
@@ -70,7 +71,15 @@ def voice(d, text, cfg, target=None):
     cmd = [sys.executable, str(ROOT / "bounce/tools/vo_prep.py"), str(work), str(work / "script.txt")]
     if target is not None:
         cmd += [str(target), "0.22", "--fit"]
-    subprocess.run(cmd, check=True)
+    result = subprocess.run(cmd, capture_output=True, text=True)
+    if result.returncode:
+        lines = (result.stderr or result.stdout).strip().splitlines()
+        detail = lines[-1] if lines else "voice alignment failed"
+        if detail.startswith("Voice is "):
+            raise ValueError(detail)
+        raise RuntimeError(detail)
+    if result.stdout:
+        print(result.stdout.strip(), file=sys.stderr)
     tm = read(work / "timings.json")
     director.timing([text], tm)
     with wave.open(str(work / "audio/vo.wav")) as wav:

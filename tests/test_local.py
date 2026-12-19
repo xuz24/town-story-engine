@@ -251,9 +251,11 @@ class Integration(unittest.TestCase):
     def test_endpoint_access(self):
         cfg = dict(settings.DEFAULTS["llm"], model="kokoro")
         err = urllib.error.HTTPError(cfg["base_url"], 401, "API key required", {}, io.BytesIO())
-        with tempfile.TemporaryDirectory() as tmp, patch.dict("os.environ", {}, clear=True), patch(
-            "urllib.request.urlopen", side_effect=err
-        ) as url:
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.dict("os.environ", {}, clear=True),
+            patch("urllib.request.urlopen", side_effect=err) as url,
+        ):
             session = llm.Session(tmp, cfg)
             with self.assertRaisesRegex(ValueError, "voice model"):
                 session.stage("story", "generate", "input", llm.narration)
@@ -271,3 +273,89 @@ class Integration(unittest.TestCase):
             scene = director.engine.build_beat(plan, i)
             self.assertTrue(scene.cuts)
             self.assertFalse(scene.collisions())
+
+
+class SkillStages(unittest.TestCase):
+    def setUp(self):
+        import skill_clip
+
+        self.runner = skill_clip.run
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.d = Path(tmp.name) / "fresh"
+        self.state = self.d / "generation/skill.json"
+        self.cfg = {"voice": {}}
+        self.assertEqual(self.submit(premise="Lies", target=30)["next"], "story")
+
+    def submit(self, step=None, data=None, premise=None, target=None):
+        return self.runner(self.d, step, json.dumps(data), premise, target, self.cfg, "stub")
+
+    def test_twelve_beats_resume_and_corrections(self):
+        lines = ["Jake told the whole truth."] * 12
+        script = {"lines": lines}
+        self.assertEqual(self.submit("story", script)["draft"], lines)
+        self.assertEqual(self.submit("review", script)["missing"], [str(i) for i in range(1, 13)])
+        beat = {"set": "park", "focus": "jake"}
+        act = {"verb": "talk", "target": None}
+        for start in (1, 5, 9):
+            info = self.submit(
+                "board", {"cast": {"jake": "red"}, "beats": {str(i): beat for i in range(start, start + 4)}}
+            )
+        self.assertEqual(info["next"], "actions")
+        self.submit("actions", {"actions": {str(i): act for i in range(1, 13) if i != 7}})
+        self.assertEqual(self.submit()["missing"], ["7"])
+        with self.assertRaisesRegex(ValueError, "finish actions"):
+            self.submit("build")
+        before = self.state.read_bytes()
+        with self.assertRaisesRegex(ValueError, "beat 7"):
+            self.submit("actions", {"actions": {"2": dict(act, verb="wave"), "7": dict(act, verb="dance")}})
+        self.assertEqual(self.state.read_bytes(), before)
+        self.assertEqual(self.submit("actions", {"actions": {"7": act}})["next"], "build")
+        self.assertEqual(self.submit("board", {"beats": {"4": dict(beat, set="school_hall")}})["missing"], ["4"])
+        self.assertEqual(self.submit("review", {"lines": LINES})["next"], "board")
+        self.assertNotIn("actions", local_clip.read(self.state))
+
+    def test_no_second_client(self):
+        lines, board, moves = example()
+
+        def indexed(rows):
+            return {str(i): r for i, r in enumerate(rows, 1)}
+
+        def offline(d, text, cfg, target):
+            self.assertEqual(text, " ".join(lines))
+            self.assertEqual(target, 30)
+            (d / "audio").mkdir()
+            (d / "audio/vo.wav").write_bytes(b"mock")
+            times = timings(lines)
+            llm.write(d / "timings.json", times)
+            return times
+
+        with (
+            patch("urllib.request.urlopen", side_effect=AssertionError("network request")),
+            patch.object(llm, "Session", side_effect=AssertionError("second client")),
+            patch.object(local_clip, "voice", offline),
+        ):
+            self.submit("story", dict(lines=lines))
+            self.submit("review", dict(lines=lines))
+            self.submit("board", dict(cast=board["cast"], beats=indexed(board["beats"])))
+            self.submit("actions", dict(actions=indexed(moves["actions"])))
+            self.assertEqual(self.submit("build")["next"], "check")
+            self.assertEqual(self.submit()["next"], "check")
+            local_clip.verify(self.d)
+            self.submit("actions", {"actions": {"2": {"verb": "wave", "target": None}}})
+            with self.assertRaisesRegex(ValueError, "unfinished"):
+                local_clip.verify(self.d)
+
+    def test_reject_out_of_order_and_old_clips(self):
+        with self.assertRaisesRegex(ValueError, "finish story"):
+            self.submit("review", dict(lines=LINES))
+        with self.assertRaisesRegex(ValueError, "new clip name"):
+            self.submit(premise="different")
+        with self.assertRaisesRegex(ValueError, "use stage"):
+            local_clip.generate(self.d, "Lies", self.cfg, "stub")
+        self.d = self.d.parent / "old"
+        self.d.mkdir()
+        (self.d / "script.txt").write_text("old")
+        with self.assertRaisesRegex(ValueError, "fresh clip"):
+            self.submit(premise="Lies")
+        self.assertEqual((self.d / "script.txt").read_text(), "old")

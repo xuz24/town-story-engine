@@ -38,13 +38,15 @@ def verify(folder):
         require(plan == read(d / "plan.json"), "scene changed since validation, rerun local")
 
 
-def voice(d, text, cfg):
+def voice(d, text, cfg, target=None):
     """Keep the local path offline. Never fall through to edge or overwrite user recordings."""
     audio = d / "audio"
     audio.mkdir(exist_ok=True)
     provider = cfg.get("local_voice", "say" if sys.platform == "darwin" else "kokoro")
     require(provider in ("say", "kokoro"), "local_voice must be say or kokoro")
     key = dict(text=text, provider=provider, voice=cfg["voice"])
+    if target is not None:
+        key["target"] = target
     cache = d / "generation" / "voice.json"
     if (
         cache.exists()
@@ -65,9 +67,10 @@ def voice(d, text, cfg):
 
         require(make_voice.kokoro_ready(), "install and cache Kokoro before running offline")
         make_voice.kokoro(text, cfg["voice"]["kokoro_voice"], cfg["voice"]["speed"], str(work / "audio"))
-    subprocess.run(
-        [sys.executable, str(ROOT / "bounce/tools/vo_prep.py"), str(work), str(work / "script.txt")], check=True
-    )
+    cmd = [sys.executable, str(ROOT / "bounce/tools/vo_prep.py"), str(work), str(work / "script.txt")]
+    if target is not None:
+        cmd += [str(target), "0.22", "--fit"]
+    subprocess.run(cmd, check=True)
     tm = read(work / "timings.json")
     director.timing([text], tm)
     with wave.open(str(work / "audio/vo.wav")) as wav:
@@ -97,6 +100,7 @@ def generate(folder, premise, cfg, stub, rerun=None, session=None):
     require(not d.exists() or (d / "local.json").exists() or not any(d.iterdir()), "use a fresh clip name")
     d.mkdir(parents=True, exist_ok=True)
     work = d / "generation"
+    require(not (work/"skill.json").exists(), "use stage for a Claude Code clip")
     if not premise:
         require((work / "premise.json").exists(), "provide --text with the premise")
         premise = read(work / "premise.json")

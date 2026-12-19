@@ -2,7 +2,17 @@
 
 Run from the project root on the machine with the models, Python dependencies, FFmpeg and Blender. Use the Python environment that runs the existing engine. Run `python3 setup_check.py` to inspect the installation. The legacy setup check includes Edge TTS, which local generation does not use.
 
-## First clip
+## Claude Code workflow
+
+Use the `make-town-video` skill with the model already running in Claude Code. Python needs no chat client configuration or key for this path. Start a fresh project with `python3 make_video.py stage sample --text "Your premise" --target 30`. Omit the target for natural speech duration. Run `python3 make_video.py stage sample` to see the next task and supported choices.
+
+Submit each JSON object on stdin to `python3 make_video.py stage sample STEP`. See the [skill](.claude/skills/make-town-video/SKILL.md) for examples. Story and review each use a lines array. Board and actions use objects keyed by one-based line numbers, so you can submit a partial batch or patch one beat. Python stores validated submissions in `generation/skill.json`. Send corrections through the command. Start a new name for a different premise or target.
+
+Run `python3 make_video.py stage sample build` when all IDs are filled. It checks the animation before voice synthesis and again after alignment. A requested target permits a tempo factor of 0.8–1.25 with a short silence at the end. A larger adjustment requires revising the script. Use `check`, `draft` and `final` as usual.
+
+## Optional direct oMLX client and benchmarks
+
+The following configuration applies to `make_video.py local` and the benchmark suite. It is independent of the Claude Code skill.
 
 Use the exact ID advertised by the running server. A local name such as “Gemma 4 12B” may differ from the ID. Start with one model loaded and one Blender worker. Inference calls run serially. The engine does not unload models from the server.
 

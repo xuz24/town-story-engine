@@ -34,8 +34,9 @@ If `settings.json` does not exist yet, the user has not been set up: start with 
 python setup_check.py [--fix]                        is everything installed? (--fix installs what's missing)
 python make_video.py demo                            the built-in test video
 python make_video.py cast                            who can be in a video (picture: assets/cast_lineup.jpg)
-python make_video.py local <name> --text "idea..."   local premise, offline voice and validated staging
-python make_video.py local <name>                    resume a local clip, optional --rerun actions
+python3 make_video.py stage <name> --text "idea..."  initialize a Claude Code clip, optional --target seconds
+python3 make_video.py stage <name>                   resume and get the next task
+python3 make_video.py stage <name> build             prepare offline voice and validated animation
 python make_video.py draft <name> --jobs 1           inexpensive preview with contact sheets
 python make_video.py new <name> --text "script..."   manual path for an exact script
 python make_video.py voice <name> --target <sec>     narration (free voice by default) + word timings
@@ -47,8 +48,7 @@ python new_character.py ...                          make a character (see CHARA
 
 ## Rules for every video (the house style)
 
-Follow `make-town-video` for local generation. Python stages new premises and manages clips with
-`local.json`. Keep their generated files intact. For manual staging read **bounce/STORY_PIPELINE.md**.
+Follow `make-town-video` for local generation. Claude Code writes story, review, board and actions in sequence. Python validates each submission and manages clips with `local.json`. No second model connection is needed. Keep their generated files intact. For manual staging read **bounce/STORY_PIPELINE.md**.
 
 - **Hook:** the rule is visible and something big moves in the first second.
 - **Places:** every line plays in the place it names; local clips use cast reactions and manual clips can use extras (`life`); no shot over 3 s.

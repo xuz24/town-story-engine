@@ -1,5 +1,7 @@
 """One command for a whole "In this world" Short (bounce engine). Run from the project folder.
 
+    python make_video.py stage <name> --text "idea" [--target 30]   start a Claude Code clip
+    python make_video.py stage <name> [story|review|board|actions|build]  JSON via stdin, omit stage for status
     python make_video.py local <name> --text "premise" [--draft]   local chat model and offline voice (LOCAL.md)
     python make_video.py draft <name>                           one-sample 180x320 preview
     python make_video.py new <name> --script my_script.txt      start a video from YOUR script (or --text "...")
@@ -233,18 +235,23 @@ def cmd_cast():
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["local", "draft", "new", "voice", "check", "preview", "final", "post", "dub", "cast", "demo"])
+    ap.add_argument("cmd", choices=["stage", "local", "draft", "new", "voice", "check", "preview", "final", "post", "dub", "cast", "demo"])
     ap.add_argument("name", nargs="?")
+    ap.add_argument("step", nargs="?", choices=["story", "review", "board", "actions", "build"])
     ap.add_argument("--model", help="local OpenAI-compatible model ID")
     ap.add_argument("--rerun", choices=["story", "review", "board", "actions"])
     ap.add_argument("--draft", action="store_true", help="render a 180x320 local preview")
     ap.add_argument("--script")
     ap.add_argument("--text")
-    ap.add_argument("--target", type=float, default=89.0)
+    ap.add_argument("--target", type=float)
     ap.add_argument("--jobs", default=None)
     ap.add_argument("--redo", action="store_true", help="voice: make a new voice even if one exists")
     ap.add_argument("--final", action="store_true", help="demo or local: full quality 1080x1920")
     a = ap.parse_args()
+    if a.step and a.cmd != "stage":
+        ap.error("a step is only valid with stage")
+    if a.cmd == "voice" and a.target is None:
+        a.target = 89.0
     if a.cmd == "cast":
         return cmd_cast()
     if a.jobs is None:
@@ -255,13 +262,24 @@ def main():
         return cmd_demo(a)
     if not a.name:
         ap.error("give the video's name, e.g.  python make_video.py %s my_video" % a.cmd)
-    if a.cmd == "local":
+    if a.cmd in ("stage", "local"):
         import settings
         sys.path.insert(0, os.path.join(B, "tools"))
         import local_clip
         if not re.fullmatch("[A-Za-z0-9_-]+", a.name):
             ap.error("use letters, digits, underscores or hyphens for the clip name")
         cfg = settings.load()
+        if a.cmd == "stage":
+            import skill_clip
+            if a.model or a.rerun or a.draft or a.final:
+                ap.error("stage takes JSON from Claude Code, render separately after checks")
+            raw = sys.stdin.read() if a.step and a.step != "build" else None
+            try:
+                result = skill_clip.run(clip_dir(a.name), a.step, raw, a.text, a.target, cfg, STUB)
+            except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as exc:
+                ap.exit(2, f"{a.step or 'stage'} failed: {exc}\n")
+            print(json.dumps(result, ensure_ascii=False))
+            return
         if a.model:
             cfg["llm"]["model"] = a.model
         try:

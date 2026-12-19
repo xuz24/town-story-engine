@@ -5,7 +5,7 @@ Blocky characters in real Roblox clothing, bouncy animation, a narrator, one-wor
 can generate a clip from an idea on your own computer.
 
 **Using oMLX on a Mac mini?** Follow the [local generation and evaluation guide](LOCAL.md).
-The local CLI uses an OpenAI-compatible endpoint and offline narration. No Claude account is required for this path.
+The Claude Code skill uses your active model for writing. Python validates each stage and handles offline narration, animation and rendering. A standalone client is also available for direct oMLX runs and benchmarks.
 
 ![The 33 characters that come with it](assets/cast_lineup.jpg)
 

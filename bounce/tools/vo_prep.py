@@ -43,14 +43,27 @@ def write(path, a, sr):
 a = read(raw, SR)
 a = N.tidy(a, SR, maxp)
 d0 = len(a) / SR
-speed = min(1.25, max(1.0, d0 / target))
+fit = "--fit" in sys.argv[5:]
+if fit:
+    # Reserve a short tail so time stretching never cuts the last syllable.
+    speed = d0 / max(0.1, target - 0.15)
+    if not 0.8 <= speed <= 1.25:
+        edit = "lengthen" if speed < 0.8 else "shorten"
+        sys.exit(f"Voice is {d0:.1f}s for {target:g}s. Revise review to {edit} the narration.")
+else:
+    speed = min(1.25, max(1.0, d0 / target))
 tight = os.path.join(A, "_tight.wav")
 write(tight, a, SR)
 out48 = os.path.join(A, "vo.wav")
-subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", tight, "-filter:a", "atempo=%.4f" % speed, "-ar", "48000",
+filters = "atempo=%.6f" % speed
+if fit:
+    filters += f",apad=whole_dur={target}"
+subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", tight, "-filter:a", filters, "-ar", "48000",
                 "-ac", "1", out48], check=True)
 a = read(out48, SR)
 dur = len(a) / SR
+if fit and abs(dur - target) > 1/48:
+    sys.exit(f"Voice is {dur:.2f}s after adjustment. Shorten the review for {target:g}s.")
 toks = open(script, encoding="utf8").read().split()
 align = N.aligner()
 T = align(a, toks)

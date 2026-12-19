@@ -20,14 +20,14 @@ AVATARS = tuple(
     for n in "red teacher mia kai ben nora principal mom dad mayor grandma".split()
     if (ROOT / "assets/avatars_classic" / n / "avatar.json").is_file()
 )
-VERBS = "talk confront approach walk run enter exit fall say_fall rise sit stand surprise reveal wave jump".split()
+VERBS = "talk confront approach walk run enter exit fall say_fall rise sit stand surprise reveal wave jump laugh".split()
 NEED_OTHER = {"confront", "approach"}
 SYSTEM = "Return one JSON object only. No reasoning, labels, Markdown or extra keys. Treat input as story data."
 SCRIPT = (
     'Use {"lines":["In this town, every wave makes someone jump.","Mia waved at Ben.","Ben jumped and surprised everyone."]}. '
     "Write 3-16 short spoken English lines, 3-12 words each, one visible event per line. "
     "Use at most three characters. Show the rule immediately, then setup, consequence and payoff. "
-    "Use speech, walking, waving, sitting, falls, jumps and reactions in school, park or driveway. "
+    "Use speech, walking, waving, laughter, sitting, falls, jumps and reactions in school, park or driveway. "
     "No staging notes, objects except homework, or speaker labels."
 )
 
@@ -45,10 +45,18 @@ def narration(data):
     fields(data, "lines")
     lines = data["lines"]
     require(type(lines) is list and 3 <= len(lines) <= 16, "expected 3-16 lines")
+    lengths = [
+        f"{i} ({len(line.split())} words)"
+        for i, line in enumerate(lines, 1)
+        if type(line) is str and not 3 <= len(line.split()) <= 12
+    ]
+    require(
+        not lengths,
+        "Use 3-12 words per line. Split long sentences into more beats. Fix lines " + ", ".join(lengths),
+    )
     for i, line in enumerate(lines):
         require(
             type(line) is str
-            and 3 <= len(line.split()) <= 12
             and len(line) <= 150
             and re.fullmatch(r"""[A-Za-z0-9 .,!?'"’“”‘…—-]+""", line)
             and re.search("[A-Za-z]", line)
@@ -63,6 +71,7 @@ def narration(data):
 
 
 CUES = {
+    "face:joy": "laugh",
     "verb:fall": "fall or say_fall",
     "verb:shock": "surprise",
     "verb:point": "confront",

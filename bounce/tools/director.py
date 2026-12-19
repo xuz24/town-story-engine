@@ -204,9 +204,9 @@ def direct(lines, board, moves, tm=None, *, check_hook=False):
         ensure(who not in absent and target not in absent, "actor has exited or hasn't entered")
         state = states.get(who)
         if state == "fallen":
-            ensure(verb in {"rise", "talk"}, "submit rise for this beat before another physical action")
+            ensure(verb in {"rise", "talk", "laugh"}, "submit rise for this beat before another physical action")
         elif state == "seated":
-            ensure(verb in {"talk", "stand"}, "seated actor needs stand")
+            ensure(verb in {"talk", "laugh", "stand"}, "seated actor needs stand")
         else:
             ensure(verb not in {"rise", "stand"}, "already standing")
         active = {n: p for n, p in pos.items() if n not in absent}
@@ -268,7 +268,7 @@ def direct(lines, board, moves, tm=None, *, check_hook=False):
                 states[who] = "seated"
             else:
                 del states[who]
-        elif verb == "talk":
+        elif verb in {"talk", "laugh"}:
             speech = 0.08
             if state == "fallen":
                 ensure(duration >= 1.0, "use rise alone on this short beat")
@@ -276,7 +276,10 @@ def direct(lines, board, moves, tm=None, *, check_hook=False):
                 del states[who]
                 speech = 0.58
             add("nod", speech)
-            add("face", speech, face="talk")
+            laughing = verb == "laugh" or bool(set(words) & {"laugh", "laughing", "laughed"})
+            add("face", speech, face="joy" if laughing else "talk")
+            if laughing and speech + 0.75 < duration:
+                add("nod", speech + 0.4)
             add("face", duration - 0.16, face="neutral")
             if not state:
                 add("pose", pose="shrug" if "?" in b["text"] else "hips")
@@ -308,7 +311,7 @@ def direct(lines, board, moves, tm=None, *, check_hook=False):
             b["shots"] = shots(verb, who, other, duration, impact, angle, j > 0, cue)
             if wave_jump:
                 b["shots"][0].update(on=[who, other], size="group")
-            if state == "fallen" and verb == "talk":
+            if state == "fallen" and verb in {"talk", "laugh"}:
                 b["shots"] = shots("rise", who, None, duration, None, angle, True, cue)
             if j and not wave_jump and len(b["shots"]) > 1 and b["shots"][0]["size"] == "group":
                 b["shots"][0]["on"] = who

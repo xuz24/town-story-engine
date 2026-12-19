@@ -437,3 +437,67 @@ class SkillStages(unittest.TestCase):
                     self.submit("build")
                 direct.assert_not_called()
             voice.assert_not_called()
+
+    def test_seven_line_review_expands_in_batches(self):
+        self.cfg.update(local_voice="kokoro", voice={"speed": 1.1})
+        draft = [
+            "In this town, every lie makes you fall to the ground.",
+            "Mia told Ben she liked his hat.",
+            "Ben stood up and said he didn't have a hat.",
+            "Ben fell flat on the grass.",
+            "Mia's eyes widened in shock.",
+            "Ben looked up and sighed.",
+            "He admitted he was just joking.",
+        ]
+        info = self.submit("story", dict(lines=draft))
+        self.assertEqual(info["word_range"], [84, 121])
+        self.assertEqual((info["suggested_lines"], info["words_per_line"]), (12, [8, 9]))
+        self.assertEqual(info["expand"]["draft_words"], 50)
+        self.assertEqual(info["expand"]["add_lines"], 6)
+        with self.assertRaisesRegex(ValueError, "add 6 new lines"):
+            self.submit("review", dict(lines=draft))
+        extra = [
+            "Mia asked why he was acting so strangely.",
+            "Ben laughed and pointed straight at his head.",
+            "He said it was a very special disguise.",
+            "Mia asked if it made him completely invisible.",
+            "Ben whispered that nobody could see him now.",
+            "He fell again before she could answer him.",
+        ]
+        partial = dict(insert_before=7, lines=extra[:3])
+        info = self.submit("review", partial)
+        self.assertEqual(info["next"], "review")
+        self.assertEqual(info["expand"]["insert_before"], 10)
+        self.assertEqual(self.submit("review", partial)["draft"], info["draft"])
+        self.assertEqual(self.submit()["draft"], draft[:-1] + extra[:3] + draft[-1:])
+        with self.assertRaisesRegex(ValueError, "3-12 words"):
+            self.submit("review", dict(insert_before=10, lines=["Too short."]))
+        self.assertEqual(self.submit()["draft"], info["draft"])
+        result = self.submit("review", dict(insert_before=10, lines=extra[3:]))
+        self.assertEqual(result["next"], "board")
+        self.assertEqual(list(result["lines"].values()), draft[:-1] + extra + draft[-1:])
+
+    def test_feasible_length_guidance(self):
+        import skill_clip
+
+        for seconds in range(4, 81):
+            plan = skill_clip.length_plan({"target": seconds}, self.cfg)
+            n = plan["suggested_lines"]
+            lo, hi = plan["words_per_line"]
+            self.assertTrue(3 <= n <= 16 and 3 <= lo <= hi <= 12)
+            self.assertTrue(lo * n <= plan["suggested_words"] <= hi * n)
+        self.submit("story", dict(lines=LINES))
+        with self.assertRaisesRegex(ValueError, r"1 \(13 words\).*2 \(14 words\).*10 lines"):
+            self.submit("review", dict(lines=["word " * 13, "word " * 14, "This is fine."]))
+
+    def test_laugh_is_visible(self):
+        lines, board, moves = example()
+        lines = list(lines)
+        lines[1] = "The teacher laughed at Jake's answer."
+        llm.supported(lines)
+        self.assertEqual(llm.suggestions(lines[1]), ["laugh"])
+        moves["actions"][1]["verb"] = "laugh"
+        plan, _ = director.direct(lines, board, moves)
+        scene = director.engine.build_beat(director.engine.Plan.from_data(plan), 1)
+        actor = next(a for a in scene.actors if a.name == "mrs")
+        self.assertEqual(actor.face_at(0.4), "joy")
